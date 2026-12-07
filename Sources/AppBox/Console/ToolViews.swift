@@ -557,88 +557,116 @@ struct QRCodeToolView: View {
 /// 左栏是表单（加密方式 / SSID / 隐藏开关 / 密码 / 颜色），右栏是预览。
 /// 与通用二维码不同：这里不让用户手写 `WIFI:` 文本，而是拆成字段交给 `WiFiQRCode` 拼载荷，
 /// 转义与校验都在 Core 侧。密码默认遮蔽，用旁边的小眼睛切换可见——这只是视图态，不入模型。
+///
+/// 表单采用「标签列 + 控件列」的对齐方式：所有标签右对齐、共用同一宽度，
+/// 控件落在同一条竖线上。比起把标签塞进每个控件里，扫一眼就能把字段和值对上。
 struct WiFiQRCodeToolView: View {
     var model: ToolboxModel
 
     /// 是否明文显示密码。纯界面开关，不影响载荷，也不进 `ToolboxModel`。
     @State private var showPassword = false
 
+    /// 标签列宽度。所有行共用，控件才会对齐。
+    private static let labelWidth: CGFloat = 84
+
     var body: some View {
         ToolWorkspaceFrame {
             ToolPane(title: "网络", systemImage: "wifi", accessory: { EmptyView() }) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker("加密方式", selection: encryptionBinding) {
-                        ForEach(WiFiEncryption.allCases, id: \.self) { encryption in
-                            Text(encryption.displayName).tag(encryption)
-                        }
-                    }
-                    .frame(maxWidth: 260, alignment: .leading)
-
-                    HStack(spacing: 10) {
-                        TextField("WiFi 名称（SSID）", text: ssidBinding)
-                            .textFieldStyle(.roundedBorder)
-                        Toggle("隐藏网络", isOn: hiddenBinding)
-                            .toggleStyle(.checkbox)
-                            .fixedSize()
-                    }
-
-                    HStack(spacing: 6) {
-                        Group {
-                            if showPassword {
-                                TextField("WiFi 密码", text: passwordBinding)
-                            } else {
-                                SecureField("WiFi 密码", text: passwordBinding)
-                            }
-                        }
-                        .textFieldStyle(.roundedBorder)
-                        .disabled(model.wifi.encryption == .none)
-
-                        Button {
-                            showPassword.toggle()
-                        } label: {
-                            Image(systemName: showPassword ? "eye.slash" : "eye")
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(model.wifi.encryption == .none)
-                    }
-
-                    Divider()
-
-                    HStack(spacing: 10) {
-                        ColorPicker("码点", selection: foregroundBinding, supportsOpacity: false)
-                            .labelsHidden()
-                        Text("码点")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        ColorPicker("背景", selection: backgroundBinding, supportsOpacity: false)
-                            .labelsHidden()
-                        Text("背景")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        if model.wifi.options.style != .default {
-                            Button("恢复默认颜色", action: resetStyle)
-                                .controlSize(.small)
-                                .buttonStyle(.link)
-                        }
-                    }
-
-                    Spacer(minLength: 0)
-                }
-                .padding(4)
+                form
             }
         } output: {
-            ToolPane(title: "预览", systemImage: "photo", accessory: {
-                if let bitmap = model.wifi.bitmap {
-                    Button("导出 PNG…") { export(bitmap) }
-                        .controlSize(.small)
-                }
-            }) {
+            ToolPane(title: "预览", systemImage: "photo", accessory: { EmptyView() }) {
                 preview
             }
         }
         .navigationTitle("WiFi 二维码")
     }
+
+    // MARK: - 表单
+
+    private var form: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row("加密方式") {
+                Picker("", selection: encryptionBinding) {
+                    ForEach(WiFiEncryption.allCases, id: \.self) { encryption in
+                        Text(encryption.displayName).tag(encryption)
+                    }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+
+            row("网络名称") {
+                ssidRow
+            }
+
+            row("密码") {
+                WiFiPasswordField(
+                    text: passwordBinding,
+                    showPassword: $showPassword,
+                    isEnabled: model.wifi.encryption != .none
+                )
+            }
+
+            row("前景色") {
+                WiFiHexColorField(title: "前景色", color: foregroundBinding)
+            }
+
+            row("背景色") {
+                WiFiHexColorField(title: "背景色", color: backgroundBinding)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(4)
+    }
+
+    /// 一行「标签 + 控件」。标签右对齐，与参考图的表单一致。
+    private func row<Content: View>(
+        _ title: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(title)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .frame(width: Self.labelWidth, alignment: .trailing)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// SSID 与「隐藏网络」同行；左栏窄到放不下时，勾选框落到输入框下一行。
+    ///
+    /// 阈值取 230：输入框至少留 140pt 才不至于只看得见两三个字，勾选框连同间距约 90pt。
+    /// 放不下就让 `ViewThatFits` 换竖排，而不是把 SSID 挤到没法用。
+    private var ssidRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                ssidField
+                hiddenToggle
+            }
+            .frame(minWidth: 230)
+
+            VStack(alignment: .leading, spacing: 6) {
+                ssidField
+                hiddenToggle
+            }
+        }
+    }
+
+    private var ssidField: some View {
+        TextField("WiFi 名称（SSID）", text: ssidBinding)
+            .textFieldStyle(.roundedBorder)
+    }
+
+    private var hiddenToggle: some View {
+        Toggle("隐藏网络", isOn: hiddenBinding)
+            .toggleStyle(.checkbox)
+            .fixedSize()
+    }
+
+    // MARK: - 绑定
 
     private var ssidBinding: Binding<String> {
         Binding(get: { model.wifi.ssid }, set: { model.setWiFiSSID($0) })
@@ -656,31 +684,27 @@ struct WiFiQRCodeToolView: View {
         Binding(get: { model.wifi.isHidden }, set: { model.setWiFiHidden($0) })
     }
 
-    private var foregroundBinding: Binding<Color> {
+    private var foregroundBinding: Binding<QRColor> {
+        colorBinding(\.foreground)
+    }
+
+    private var backgroundBinding: Binding<QRColor> {
+        colorBinding(\.background)
+    }
+
+    /// 写回样式里的某一个颜色。样式改动没有连续性，`setWiFiStyle` 会立即重算。
+    private func colorBinding(_ keyPath: WritableKeyPath<QRCodeStyle, QRColor>) -> Binding<QRColor> {
         Binding(
-            get: { Color(nsColor: NSColor(model.wifi.options.style.foreground)) },
-            set: { color in
+            get: { model.wifi.options.style[keyPath: keyPath] },
+            set: { newColor in
                 var style = model.wifi.options.style
-                style.foreground = QRColor(color)
+                style[keyPath: keyPath] = newColor
                 model.setWiFiStyle(style)
             }
         )
     }
 
-    private var backgroundBinding: Binding<Color> {
-        Binding(
-            get: { Color(nsColor: NSColor(model.wifi.options.style.background)) },
-            set: { color in
-                var style = model.wifi.options.style
-                style.background = QRColor(color)
-                model.setWiFiStyle(style)
-            }
-        )
-    }
-
-    private func resetStyle() {
-        model.setWiFiStyle(.default)
-    }
+    // MARK: - 预览
 
     @ViewBuilder
     private var preview: some View {
@@ -704,12 +728,20 @@ struct WiFiQRCodeToolView: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .strokeBorder(.separator, lineWidth: 0.5)
                     }
-                    .overlay(alignment: .bottom) {
-                        Text("\(bitmap.pixelWidth) × \(bitmap.pixelHeight) 像素")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.bottom, 2)
-                    }
+
+                // 尺寸信息放在图下面：用户改颜色时能立刻看到实际像素。
+                Text("\(bitmap.pixelWidth) × \(bitmap.pixelHeight) 像素")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+
+                // 导出跟着二维码走，而不是挂在标题栏上：参考图里
+                // 「看一眼码 → 存下来」是一个连续动作。
+                Button {
+                    export(bitmap)
+                } label: {
+                    Label("导出 PNG…", systemImage: "square.and.arrow.down")
+                }
+                .glassActionButton()
             } else if model.wifi.errorMessage == nil {
                 Text("填写 WiFi 名称后，这里会显示二维码")
                     .font(.callout)
@@ -727,6 +759,106 @@ struct WiFiQRCodeToolView: View {
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
         try? bitmap.pngData.write(to: url, options: .atomic)
+    }
+}
+
+/// 带「显示/隐藏」按钮的密码输入框。
+///
+/// 眼睛画在输入框内部右侧（参考图的位置），所以这里自己铺边框而不用
+/// `.roundedBorder`——系统圆角边框没法把按钮收进去。聚焦时边框换成强调色，
+/// 补上 `.plain` 输入框失去的系统焦点提示。
+private struct WiFiPasswordField: View {
+    @Binding var text: String
+    @Binding var showPassword: Bool
+    let isEnabled: Bool
+
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Group {
+                if showPassword {
+                    TextField("WiFi 密码", text: $text)
+                } else {
+                    SecureField("WiFi 密码", text: $text)
+                }
+            }
+            .textFieldStyle(.plain)
+            .focused($isFocused)
+
+            Button {
+                showPassword.toggle()
+            } label: {
+                Image(systemName: showPassword ? "eye.slash" : "eye")
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.borderless)
+            .help(showPassword ? "隐藏密码" : "显示密码")
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 26)
+        .background(.background.opacity(0.5), in: .rect(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(borderColor, lineWidth: isFocused ? 1 : 0.5)
+        }
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.55)
+    }
+
+    private var borderColor: Color {
+        isFocused ? .accentColor : Color(nsColor: .separatorColor)
+    }
+}
+
+/// 「色块 + 可编辑 hex」的颜色输入。
+///
+/// 色块直接是系统 `ColorPicker`：点开有取色器与吸管，补上纯 hex 输入做不到的取色。
+/// 文本框只在回车 / 失焦时提交，避免只敲了半截（如 `#00`）就把二维码刷成奇怪的颜色；
+/// 非法输入回退到当前值，不在框里留一个假装生效的草稿。
+private struct WiFiHexColorField: View {
+    let title: String
+    @Binding var color: QRColor
+
+    @State private var draft = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ColorPicker(title, selection: pickerBinding, supportsOpacity: false)
+                .labelsHidden()
+                .controlSize(.small)
+
+            TextField("#000000", text: $draft)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(.callout, design: .monospaced))
+                .focused($isFocused)
+                .accessibilityLabel("\(title)十六进制值")
+                .onSubmit(commit)
+                .onChange(of: isFocused) { _, focused in
+                    if !focused { commit() }
+                }
+                .onChange(of: color) { _, newColor in
+                    // 拖色板时同步文本；正在打字时不抢用户的草稿。
+                    if !isFocused { draft = newColor.hexString }
+                }
+        }
+        .onAppear { draft = color.hexString }
+    }
+
+    private var pickerBinding: Binding<Color> {
+        Binding(
+            get: { Color(nsColor: NSColor(color)) },
+            set: { color = QRColor($0) }
+        )
+    }
+
+    private func commit() {
+        if let parsed = QRColor(hex: draft) {
+            color = parsed
+        }
+        // 无论成功与否都回显已生效的值：非法输入不该留在框里假装生效了。
+        draft = color.hexString
     }
 }
 
@@ -875,6 +1007,271 @@ struct PasswordToolView: View {
     }
 }
 
+/// SSH 密钥工具：在本机生成一把 ed25519 密钥并保存到用户指定的位置，
+/// 然后把公钥复制到剪贴板、打开 GitHub 的「Add new SSH key」页面。
+///
+/// 这是工具箱里唯一会写磁盘的工具（见 ADR-0008）：写什么、写到哪里都由用户当场指定，
+/// 私钥内容不经过我们的代码路径，只交给 `ssh-keygen` 与 `ssh-add`。
+struct SSHKeyToolView: View {
+    var model: ToolboxModel
+
+    var body: some View {
+        ToolWorkspaceFrame {
+            ToolPane(title: "保存位置", systemImage: "folder", accessory: { EmptyView() }) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        Text("算法").frame(width: 40, alignment: .leading)
+                        Text("ed25519（GitHub 推荐）")
+                            .foregroundStyle(.secondary)
+                    }
+                    .font(.callout)
+
+                    HStack(spacing: 6) {
+                        Text("目录").frame(width: 40, alignment: .leading)
+                        TextField("~/.ssh", text: directoryBinding)
+                            .textFieldStyle(.roundedBorder)
+                        Button("选择…") { chooseDirectory() }
+                    }
+
+                    HStack(spacing: 6) {
+                        Text("文件名").frame(width: 40, alignment: .leading)
+                        TextField("id_ed25519", text: fileNameBinding)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    Text(model.sshKey.previewPath)
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 46)
+                        .textSelection(.enabled)
+
+                    if let message = model.sshKey.validationMessage {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    Divider()
+
+                    TextField("备注（如 you@example.com，留空则用 user@host）", text: commentBinding)
+                        .textFieldStyle(.roundedBorder)
+                    SecureField("私钥口令（留空表示不设口令）", text: passphraseBinding)
+                        .textFieldStyle(.roundedBorder)
+
+                    Divider()
+
+                    Toggle("加入 ssh-agent 并存入登录钥匙串", isOn: agentBinding)
+                        .toggleStyle(.checkbox)
+                    Toggle("写入 ~/.ssh/config（github.com）", isOn: configBinding)
+                        .toggleStyle(.checkbox)
+
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 8) {
+                        Button("生成并保存") { model.generateSSHKey() }
+                            .keyboardShortcut(.defaultAction)
+                            .glassActionButton(prominent: true)
+                            .disabled(!model.sshKey.canInstall)
+
+                        if model.sshKey.isInstalling {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+
+                    if model.sshKey.alreadyInstalled {
+                        Text("这把密钥已经生成好了。要再生成一把，换个文件名或目录。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("生成成功后会自动复制公钥，并打开 GitHub 添加页。")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(4)
+            }
+        } output: {
+            ToolPane(title: "结果", systemImage: "key.horizontal", accessory: {
+                Button("复制公钥") { copyPublicKey() }
+                    .controlSize(.small)
+                    .disabled(model.sshKey.installation == nil)
+            }) {
+                output
+            }
+        }
+        .navigationTitle("SSH 密钥")
+        // 生成成功就替用户把两步接上：公钥进剪贴板、浏览器停在 GitHub 的添加页。
+        // 只认「结果值变化」，切工具回来不会重复开页面。
+        .onChange(of: model.sshKey.installation) { _, installation in
+            guard let installation else { return }
+            copy(installation.pair.publicKey)
+            NSWorkspace.shared.open(SSHKey.githubAddKeyURL)
+        }
+    }
+
+    // MARK: - 输入
+
+    private var directoryBinding: Binding<String> {
+        Binding(
+            get: { model.sshKey.options.directory },
+            set: { model.setSSHKeyDirectory($0) }
+        )
+    }
+
+    private var fileNameBinding: Binding<String> {
+        Binding(
+            get: { model.sshKey.options.fileName },
+            set: { model.setSSHKeyFileName($0) }
+        )
+    }
+
+    private var commentBinding: Binding<String> {
+        Binding(
+            get: { model.sshKey.options.comment },
+            set: { model.setSSHKeyComment($0) }
+        )
+    }
+
+    private var passphraseBinding: Binding<String> {
+        Binding(
+            get: { model.sshKey.options.passphrase },
+            set: { model.setSSHKeyPassphrase($0) }
+        )
+    }
+
+    private var agentBinding: Binding<Bool> {
+        Binding(
+            get: { model.sshKey.options.addsToAgent },
+            set: { model.setSSHKeyAddsToAgent($0) }
+        )
+    }
+
+    private var configBinding: Binding<Bool> {
+        Binding(
+            get: { model.sshKey.options.updatesSSHConfig },
+            set: { model.setSSHKeyUpdatesConfig($0) }
+        )
+    }
+
+    // MARK: - 结果
+
+    @ViewBuilder
+    private var output: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if let message = model.sshKey.errorMessage {
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let installation = model.sshKey.installation {
+                    Text("公钥")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(installation.pair.publicKey)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(.background.opacity(0.5), in: .rect(cornerRadius: 8))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(.separator, lineWidth: 0.5)
+                        }
+
+                    if let fingerprint = installation.pair.fingerprint {
+                        detail("指纹", fingerprint)
+                    }
+                    detail("私钥", SSHKey.abbreviate(installation.pair.privateKeyPath))
+                    detail("公钥", SSHKey.abbreviate(installation.pair.publicKeyPath))
+
+                    ForEach(installation.notes, id: \.self) { note in
+                        Label(note.text, systemImage: note.isWarning ? "exclamationmark.triangle" : "checkmark.circle")
+                            .font(.caption)
+                            .foregroundStyle(note.isWarning ? .orange : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HStack(spacing: 8) {
+                        Button("打开 GitHub 添加页") { NSWorkspace.shared.open(SSHKey.githubAddKeyURL) }
+                        Button("复制公钥") { copyPublicKey() }
+                    }
+                    .controlSize(.small)
+                    .padding(.top, 2)
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("在 GitHub 页面里：Title 随便填（如这台 Mac 的名字），Key type 选 Authentication Key，Key 粘贴刚复制的公钥。")
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("添加完成后用下面的命令验证：")
+                        Text(SSHKey.githubVerificationCommand)
+                            .font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                } else if !model.sshKey.isInstalling, model.sshKey.errorMessage == nil {
+                    Text("填好目录与文件名，点「生成并保存」，公钥会出现在这里。")
+                        .font(.callout)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                        .padding(.top, 40)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func detail(_ title: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 40, alignment: .leading)
+            Text(value)
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+        }
+    }
+
+    // MARK: - 动作
+
+    private func chooseDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "选择"
+        panel.directoryURL = URL(
+            fileURLWithPath: (model.sshKey.options.directory as NSString).expandingTildeInPath,
+            isDirectory: true
+        )
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        // 存成 ~/… 形式：输入框里短、可读，真要跨机器复制配置时也是这个写法。
+        model.setSSHKeyDirectory(SSHKey.abbreviate(url.path))
+    }
+
+    private func copyPublicKey() {
+        guard let installation = model.sshKey.installation else { return }
+        copy(installation.pair.publicKey)
+    }
+
+    private func copy(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+}
+
 /// 还没实现的工具：明确说清楚，而不是给一个点了没反应的空白页。
 struct UnimplementedToolView: View {
     let tool: ToolIdentifier
@@ -910,6 +1307,7 @@ extension ToolIdentifier {
         case .jsonEscape: "JSON 转义"
         case .uuidGenerator: "UUID 生成"
         case .passwordGenerator: "随机密码"
+        case .sshKeyGenerator: "SSH 密钥"
         case .placeholderText: "占位文本"
         }
     }
@@ -928,6 +1326,7 @@ extension ToolIdentifier {
         case .jsonEscape: "text.quote"
         case .uuidGenerator: "barcode"
         case .passwordGenerator: "key"
+        case .sshKeyGenerator: "key.horizontal"
         case .placeholderText: "text.alignleft"
         }
     }

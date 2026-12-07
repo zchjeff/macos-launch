@@ -21,6 +21,7 @@ public enum ToolIdentifier: String, CaseIterable, Hashable, Sendable, Identifiab
     case jsonEscape
     case uuidGenerator
     case passwordGenerator
+    case sshKeyGenerator
     case placeholderText
 
     public var id: String { rawValue }
@@ -32,7 +33,7 @@ public enum ToolIdentifier: String, CaseIterable, Hashable, Sendable, Identifiab
     /// 每实现一个工具，就把它的分支从 `false` 挪走。
     public var isImplemented: Bool {
         switch self {
-        case .jsonFormatter, .qrCode, .wifiQRCode, .passwordGenerator: true
+        case .jsonFormatter, .qrCode, .wifiQRCode, .passwordGenerator, .sshKeyGenerator: true
         case .base64, .urlCodec, .hashDigest, .timestamp, .textDiff,
              .regexTester, .jsonEscape, .uuidGenerator, .placeholderText:
             false

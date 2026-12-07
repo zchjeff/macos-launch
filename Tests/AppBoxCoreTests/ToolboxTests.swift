@@ -640,16 +640,18 @@ struct ToolboxFingerprintTests {
 
 @Suite("工具箱：工具清单")
 struct ToolIdentifierTests {
-    @Test("共 13 个工具，id 互不重复")
-    func exposesThirteenDistinctTools() {
-        #expect(ToolIdentifier.allCases.count == 13)
-        #expect(Set(ToolIdentifier.allCases.map(\.id)).count == 13)
+    @Test("共 14 个工具，id 互不重复")
+    func exposesFourteenDistinctTools() {
+        #expect(ToolIdentifier.allCases.count == 14)
+        #expect(Set(ToolIdentifier.allCases.map(\.id)).count == 14)
     }
 
     @Test("已实现的工具与未实现的分得清")
     func marksImplementedTools() {
         // 侧栏据此把未实现的置灰。没实现的不该假装能用。
-        #expect(ToolIdentifier.allCases.filter(\.isImplemented) == [.jsonFormatter, .qrCode, .wifiQRCode, .passwordGenerator])
+        #expect(ToolIdentifier.allCases.filter(\.isImplemented) == [
+            .jsonFormatter, .qrCode, .wifiQRCode, .passwordGenerator, .sshKeyGenerator,
+        ])
     }
 }
 

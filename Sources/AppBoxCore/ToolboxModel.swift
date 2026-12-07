@@ -27,6 +27,7 @@ public final class ToolboxModel {
     public private(set) var qrCode = QRCodeWorkspace()
     public private(set) var wifi = WiFiQRCodeWorkspace()
     public private(set) var password = PasswordGeneratorWorkspace()
+    public private(set) var sshKey = SSHKeyWorkspace()
 
     /// 正在跑的那次计算。切输入很快时，只认最后一次的结果——
     /// 否则先发起的慢计算回来晚了，会用旧结果盖掉新结果。
@@ -35,9 +36,14 @@ public final class ToolboxModel {
     private var pendingFingerprint: String?
 
     private let qrRenderer: any QRCodeRendering
+    private let sshKeyInstaller: any SSHKeyInstalling
 
-    public init(qrRenderer: any QRCodeRendering = .unavailable) {
+    public init(
+        qrRenderer: any QRCodeRendering = .unavailable,
+        sshKeyInstaller: any SSHKeyInstalling = .unavailable
+    ) {
         self.qrRenderer = qrRenderer
+        self.sshKeyInstaller = sshKeyInstaller
     }
 
     // MARK: - 选中项
@@ -175,6 +181,72 @@ public final class ToolboxModel {
     public func ensureInitialPassword() {
         guard password.password.isEmpty else { return }
         password.generate()
+    }
+
+    // MARK: - SSH 密钥
+    //
+    // 与随机密码同一类：参数改动只存状态，生成是显式动作。区别在于这次的动作有副作用
+    // （写磁盘、起子进程、可能改 ~/.ssh/config），所以它走注入的 `sshKeyInstaller`，
+    // 并且整段放到后台任务里跑——`ssh-keygen` 是同步的，留在主线程会卡住界面。
+
+    public func setSSHKeyDirectory(_ directory: String) {
+        sshKey.options.directory = directory
+    }
+
+    public func setSSHKeyFileName(_ fileName: String) {
+        sshKey.options.fileName = fileName
+    }
+
+    public func setSSHKeyComment(_ comment: String) {
+        sshKey.options.comment = comment
+    }
+
+    public func setSSHKeyPassphrase(_ passphrase: String) {
+        sshKey.options.passphrase = passphrase
+    }
+
+    public func setSSHKeyAddsToAgent(_ enabled: Bool) {
+        sshKey.options.addsToAgent = enabled
+    }
+
+    public func setSSHKeyUpdatesConfig(_ enabled: Bool) {
+        sshKey.options.updatesSSHConfig = enabled
+    }
+
+    /// 生成并保存（「生成并保存」按钮）。
+    ///
+    /// 参数不合法时**不**起任务，直接把原因写进工作区：否则错误要绕一圈后台才回来，
+    /// 界面会先闪一下「正在生成」。
+    public func generateSSHKey() {
+        guard !sshKey.isInstalling, !sshKey.alreadyInstalled else { return }
+        if let message = sshKey.validationMessage {
+            sshKey.fail(message)
+            return
+        }
+
+        let options = sshKey.options
+        let installer = sshKeyInstaller
+        sshKey.begin()
+
+        Task { [weak self] in
+            // 起子进程、读写磁盘、可能弹钥匙串授权，都不能占着主线程。
+            let outcome = await Task.detached(priority: .userInitiated) {
+                do {
+                    return SSHKeyOutcome.succeeded(try installer.install(options: options))
+                } catch {
+                    // 走协议端口之后这里看到的是 `any Error`，显式取回自有文案。
+                    return SSHKeyOutcome.failed((error as? SSHKeyError)?.localizedDescription ?? error.localizedDescription)
+                }
+            }.value
+
+            guard let self else { return }
+            switch outcome {
+            case .succeeded(let installation):
+                self.sshKey.finish(installation)
+            case .failed(let message):
+                self.sshKey.fail(message)
+            }
+        }
     }
 
     /// 重算某个工具。

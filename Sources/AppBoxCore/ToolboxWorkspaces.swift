@@ -229,3 +229,66 @@ public struct PasswordGeneratorWorkspace: Equatable, Sendable {
         }
     }
 }
+
+/// SSH 密钥工具的界面状态。
+///
+/// 与随机密码一样是「一次显式动作」而不是输入驱动重算：生成要起子进程、写磁盘，
+/// 不可能每敲一个字符跑一遍。参数只改状态，点「生成并保存」才真正执行。
+public struct SSHKeyWorkspace: Equatable, Sendable {
+    public var options: SSHKeyOptions = SSHKeyOptions()
+
+    public private(set) var installation: SSHKeyInstallation?
+    public private(set) var errorMessage: String?
+    public private(set) var isInstalling: Bool = false
+
+    public init() {}
+
+    /// 参数当前是否可用。视图据此禁用按钮，避免用户点了才被红字骂。
+    public var validationMessage: String? {
+        do {
+            _ = try SSHKeyPaths(options: options)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// 这一次的结果是否就是当前参数指向的那个文件。
+    ///
+    /// 用来挡住「生成成功后手一抖又点一次」：那只会撞上「已存在」，
+    /// 还会把刚展示出来的公钥清掉，用户就得去 Finder 里找文件了。
+    public var alreadyInstalled: Bool {
+        guard let installed = installation?.pair.privateKeyPath,
+              let current = try? SSHKeyPaths(options: options) else { return false }
+        return installed == current.privateKey.path
+    }
+
+    public var canInstall: Bool {
+        !isInstalling && validationMessage == nil && !alreadyInstalled
+    }
+
+    /// 私钥最终会落在哪，界面上实时展示，省得用户对着两个输入框猜。
+    public var previewPath: String {
+        (try? SSHKeyPaths(options: options))?.privateKeyDisplayPath ?? "—"
+    }
+
+    /// 开始生成。清掉上一次的结果与错误：这一刻还没有任何结论。
+    public mutating func begin() {
+        isInstalling = true
+        installation = nil
+        errorMessage = nil
+    }
+
+    public mutating func finish(_ installation: SSHKeyInstallation) {
+        isInstalling = false
+        self.installation = installation
+        errorMessage = nil
+    }
+
+    /// 失败时连旧结果一起清掉：否则界面还挂着上一次的公钥，看起来像是这次也成功了。
+    public mutating func fail(_ message: String) {
+        isInstalling = false
+        installation = nil
+        errorMessage = message
+    }
+}

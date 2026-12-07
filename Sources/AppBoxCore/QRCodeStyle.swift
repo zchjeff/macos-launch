@@ -40,6 +40,38 @@ public struct QRColor: Hashable, Sendable {
         return (r << 16) | (g << 8) | b
     }
 
+    /// 从十六进制文本构造（界面里的颜色输入框）。
+    ///
+    /// 接受 `#RGB` / `#RRGGBB` / `#RRGGBBAA`，`#` 可省略、大小写不限、允许首尾空白。
+    /// 8 位里的 alpha 会被解析但**丢弃**：出图画布是不透明的（见 `CoreImageQRCodeRenderer`），
+    /// 留着 alpha 只会让界面显示一个改了也不生效的数值。
+    public init?(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard !text.isEmpty, text.allSatisfy({ $0.isHexDigit }) else { return nil }
+
+        // `#abc` 展开成 `#aabbcc`，与浏览器的约定一致。
+        if text.count == 3 {
+            text = text.map { "\($0)\($0)" }.joined()
+        }
+        guard text.count == 6 || text.count == 8 else { return nil }
+
+        let digits = Array(text)
+        func component(_ offset: Int) -> Double? {
+            let start = offset * 2
+            guard let value = Int(String(digits[start..<(start + 2)]), radix: 16) else { return nil }
+            return Double(value) / 255
+        }
+        guard let red = component(0), let green = component(1), let blue = component(2) else { return nil }
+        self.init(red: red, green: green, blue: blue)
+    }
+
+    /// 折成界面显示的 `#RRGGBB`（大写，忽略 alpha）。
+    public var hexString: String {
+        let raw = String(rgbValue, radix: 16, uppercase: true)
+        return "#" + String(repeating: "0", count: max(0, 6 - raw.count)) + raw
+    }
+
     /// 是否接近纯白。渲染层据此决定静区要不要单独铺白底。
     public var isCloseToWhite: Bool {
         red > 0.94 && green > 0.94 && blue > 0.94 && alpha > 0.94

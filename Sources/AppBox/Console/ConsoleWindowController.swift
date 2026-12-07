@@ -17,7 +17,11 @@ final class ConsoleWindowController {
     init(service: LibraryService) {
         model = ConsoleModel(service: service, loginItem: SMAppServiceLoginItemController())
         // 二维码出图要用 CoreImage，实现在这一层注入（`AppBoxCore` 不依赖系统框架）。
-        toolbox = ToolboxModel(qrRenderer: CoreImageQRCodeRenderer())
+        // SSH 密钥同理：Core 只放纯规则，起子进程与写盘由 `ProcessSSHKeyInstaller` 承担。
+        toolbox = ToolboxModel(
+            qrRenderer: CoreImageQRCodeRenderer(),
+            sshKeyInstaller: ProcessSSHKeyInstaller()
+        )
     }
 
     /// 每次打开都重读一遍分组结构：控制台关着的时候，覆盖层那边可能已经拖过了。

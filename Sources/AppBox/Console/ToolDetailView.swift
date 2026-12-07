@@ -41,6 +41,8 @@ struct ToolDetailView: View {
                     WiFiQRCodeToolView(model: model)
                 case .passwordGenerator:
                     PasswordToolView(model: model)
+                case .sshKeyGenerator:
+                    SSHKeyToolView(model: model)
                 default:
                     UnimplementedToolView(tool: tool)
                 }
