@@ -16,20 +16,7 @@ struct MissingApplicationsView: View {
                 .safeAreaInset(edge: .top, spacing: 0) { header }
                 .safeAreaInset(edge: .bottom, spacing: 0) { footer }
         }
-        .confirmationDialog(
-            "清理失效记录",
-            isPresented: forgetConfirmation,
-            presenting: model.pendingForget
-        ) { record in
-            // 传的是确认框自己拿到的那一份，不是 `model.pendingForget`：
-            // 框一关，待确认项就会被 setter 清掉，异步跑起来的动作再去读就只剩 nil。
-            Button("清理「\(record.alias ?? record.bundleIdentifier)」", role: .destructive) {
-                Task { await model.confirmForget(record) }
-            }
-            Button("取消", role: .cancel) { model.cancelForget() }
-        } message: { _ in
-            Text(model.forgetConfirmationMessage ?? "")
-        }
+        // 确认框不挂在这里：它由 `ConsoleView` 在窗口级呈现，见那边的注释。
     }
 
     @ViewBuilder
@@ -101,13 +88,6 @@ struct MissingApplicationsView: View {
             .padding(.top, 6)
             .padding(.bottom, 10)
     }
-
-    private var forgetConfirmation: Binding<Bool> {
-        Binding(
-            get: { model.pendingForget != nil },
-            set: { if !$0 { model.cancelForget() } }
-        )
-    }
 }
 
 private struct MissingApplicationRow: View {
@@ -135,8 +115,16 @@ private struct MissingApplicationRow: View {
 
             Spacer(minLength: 8)
 
-            Button("清理…", action: onForget)
-                .buttonStyle(.borderless)
+            Button(role: .destructive, action: onForget) {
+                Text("清理…")
+                    // 命中区域铺满行高并留出左右余量：截图里用户框住的是一整块，
+                    // 手指落点在文字旁边一点也不该没反应。
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 26)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help("让 AppBox 忘掉这条记录（不会删除任何应用）")
         }
         .frame(height: height)
     }

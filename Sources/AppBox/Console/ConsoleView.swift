@@ -98,6 +98,22 @@ struct ConsoleView: View {
                 }
             }
         }
+        // 清理失效记录与删除分组放在同一个窗口级位置：确认框从不从列表行里长出来。
+        // 挂得越深（List 行 → GlassEffectContainer → 详情栏），呈现越容易被拆掉的视图带走。
+        .confirmationDialog(
+            "清理失效记录",
+            isPresented: forgetConfirmation,
+            presenting: model.pendingForget
+        ) { record in
+            // 传的是确认框自己拿到的那一份，不是 `model.pendingForget`：
+            // 框一关，待确认项就会被 setter 清掉，异步跑起来的动作再去读就只剩 nil。
+            Button("清理「\(record.alias ?? record.bundleIdentifier)」", role: .destructive) {
+                Task { await model.confirmForget(record) }
+            }
+            Button("取消", role: .cancel) { model.cancelForget() }
+        } message: { _ in
+            Text(model.forgetConfirmationMessage ?? "")
+        }
         .alert("操作失败", isPresented: isShowingError) {
             Button("知道了") { model.dismissError() }
         } message: {
@@ -378,10 +394,14 @@ struct ConsoleView: View {
             entry: entry,
             side: Self.tileSize,
             isSelected: model.selectedApplicationID == entry.bundleIdentifier,
-            groupName: shownGroupName(for: entry)
-        ) {
-            model.selectedApplicationID = entry.bundleIdentifier
-        }
+            groupName: shownGroupName(for: entry),
+            onSelect: {
+                model.selectedApplicationID = entry.bundleIdentifier
+            },
+            onOpen: {
+                model.launch(entry)
+            }
+        )
     }
 
     /// 全组搜索时给外来应用标一下归属；本来就属于当前分组的不标，不制造噪音。
@@ -434,6 +454,13 @@ struct ConsoleView: View {
         Binding(
             get: { model.pendingDeletion != nil },
             set: { if !$0 { model.cancelDelete() } }
+        )
+    }
+
+    private var forgetConfirmation: Binding<Bool> {
+        Binding(
+            get: { model.pendingForget != nil },
+            set: { if !$0 { model.cancelForget() } }
         )
     }
 
@@ -546,6 +573,8 @@ private struct ConsoleApplicationTile: View {
     /// 全组搜索时标的归属分组；nil 表示不需要标。
     var groupName: String? = nil
     let onSelect: () -> Void
+    /// 双击：打开这个应用。单击只选中，与覆盖层「一点就走」区分开。
+    let onOpen: () -> Void
 
     @State private var isHovering = false
 
@@ -593,7 +622,10 @@ private struct ConsoleApplicationTile: View {
             .scaleEffect(isHovering ? 1.03 : 1)
             .animation(reduceMotion ? nil : GlassMotion.quick, value: isHovering)
             .onHover { isHovering = $0 }
+            // 双击先于单击注册：单击选中（看详情），双击打开。
+            .onTapGesture(count: 2, perform: onOpen)
             .onTapGesture(perform: onSelect)
+            .help("双击打开「\(entry.displayName)」")
     }
 
     /// 瓦片的底板。与覆盖层同一套规矩：静止的瓦片只是一层浅色托底，

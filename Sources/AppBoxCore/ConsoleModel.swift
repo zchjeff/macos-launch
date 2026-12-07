@@ -176,6 +176,17 @@ public final class ConsoleModel {
         errorMessage = nil
     }
 
+    // MARK: - 启动
+
+    /// 在控制台里打开一个应用（双击瓦片）。
+    ///
+    /// 控制台的单击是「选中、看详情」，双击才是启动：这是管理界面，
+    /// 选中本身有意义，不该像覆盖层那样一点就走。启动本身不读不写配置，
+    /// 因此不用 `perform`：打开失败也没有可落盘的东西，系统会把错误交给用户。
+    public func launch(_ entry: ApplicationEntry) {
+        service.launch(entry)
+    }
+
     // MARK: - 引导整理
 
     /// 进入引导整理。

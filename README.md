@@ -53,7 +53,7 @@ macOS 26 (Tahoe) 移除了系统自带的 Launchpad，替代它的是 Spotlight 
 
 ![控制台全组搜索](docs/images/console-search-all.png)
 
-单击任一应用，右侧滑出详情面板：真实名称、bundleID、路径、所属分组，以及隐藏 / 锁定 / 别名三项操作。
+单击任一应用，右侧滑出详情面板：真实名称、bundleID、路径、所属分组，以及隐藏 / 锁定 / 别名三项操作。双击同一块瓦片则直接打开该应用——控制台里单击用来选中，启动交给双击。
 
 ![控制台应用详情面板](docs/images/console-inspector.png)
 
